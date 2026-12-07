@@ -6,10 +6,11 @@ import { useJobs } from '@/contexts/JobsContext';
 import { storeProductId, storeProductIds, storePlanForProduct, type StorePlan } from '@/lib/storeProducts';
 import { callStorePayments } from '@/lib/storePayments';
 import { completeStorePurchase } from '@/lib/completeStorePurchase';
+import { selectGooglePurchaseOffer } from '@/lib/googlePurchaseOffer';
 
 type Completion = { sequence: number; productId: string };
 type Value = {
-  ready: boolean; busy: boolean; hasPendingPurchase: boolean; error: string | null; prices: Record<string, string>;
+  ready: boolean; busy: boolean; hasPendingPurchase: boolean; error: string | null; prices: Record<string, string>; regularPrices: Record<string, string>;
   completed: Completion | null; buy: (plan: StorePlan, jobId?: string) => Promise<void>;
   recover: () => Promise<void>;
 };
@@ -21,6 +22,7 @@ export function StorePurchaseProvider({ children }: { children: React.ReactNode 
   const [isRecovering, setIsRecovering] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [prices, setPrices] = useState<Record<string, string>>({});
+  const [catalog, setCatalog] = useState<Store.Product[]>([]);
   const [completed, setCompleted] = useState<Completion | null>(null);
   const pendingKeys = useRef(new Set<string>());
   const [hasPendingPurchase, setHasPendingPurchase] = useState(false);
@@ -92,6 +94,7 @@ export function StorePurchaseProvider({ children }: { children: React.ReactNode 
         const result = await store.fetchProducts({ skus: storeProductIds(Platform.OS), type: 'in-app' });
         if (disposed) return;
         products.current = (result ?? []).filter(p => p.type === 'in-app') as Store.Product[];
+        setCatalog(products.current);
         setPrices(Object.fromEntries(products.current.map(p => [p.id, p.displayPrice])));
         setReady(true);
         await recoverRef.current();
@@ -107,19 +110,32 @@ export function StorePurchaseProvider({ children }: { children: React.ReactNode 
     };
   }, []);
   useEffect(() => { if (user?.id && ready) void recoverRef.current(); }, [user?.id, ready]);
+  useEffect(() => {
+    setPrices(Object.fromEntries(catalog.flatMap(product => {
+      if (Platform.OS !== 'android') return [[product.id, product.displayPrice]];
+      const offers = 'oneTimePurchaseOfferDetailsAndroid' in product ? product.oneTimePurchaseOfferDetailsAndroid : undefined;
+      const offer = selectGooglePurchaseOffer(offers, Boolean(user?.danVerifiedAt), product.id);
+      // A missing member offer must not silently charge the regular price.
+      if (user?.danVerifiedAt && product.id !== 'mn.tureestei.app.bump' && !offer) return [];
+      return [[product.id, offer?.formattedPrice ?? product.displayPrice]];
+    })));
+  }, [catalog, user?.danVerifiedAt]);
   const buy = async (plan: StorePlan, jobId?: string) => {
     if (buying.current) return;
     if (recovering.current) throw new Error('Өмнөх төлбөрийн төлөвийг шалгаж байна. Түр хүлээнэ үү.');
     if (pendingKeys.current.size > 0) throw new Error('Өмнөх дэлгүүрийн худалдан авалтаа эхлээд дахин шалгана уу.');
     if (!user?.id) throw new Error('Эхлээд нэвтэрнэ үү.');
-    const store = api.current, productId = storeProductId(plan, Platform.OS);
+    const store = api.current, productId = storeProductId(plan, Platform.OS, Boolean(user.danVerifiedAt));
     if (!store || !ready || !prices[productId]) throw new Error('Энэ багц дэлгүүрт хараахан бэлэн болоогүй байна.');
     buying.current = true; setBusy(true); setError(null);
     try {
-      const { intentId } = await callStorePayments<{ intentId: string }>({ action: 'prepare', platform: Platform.OS, productId, jobId });
       const product = products.current.find(p => p.id === productId);
-      const offerToken = product && 'oneTimePurchaseOfferDetailsAndroid' in product
-        ? product.oneTimePurchaseOfferDetailsAndroid?.[0]?.offerToken : undefined;
+      const offer = Platform.OS === 'android' ? selectGooglePurchaseOffer(product && 'oneTimePurchaseOfferDetailsAndroid' in product
+        ? product.oneTimePurchaseOfferDetailsAndroid : undefined, Boolean(user.danVerifiedAt), productId) : undefined;
+      if (Platform.OS === 'android' && plan !== 'bump' && user.danVerifiedAt && !offer) throw new Error('DAN хөнгөлөлтийн offer хараахан бэлэн болоогүй байна. Түр хүлээгээд аппыг дахин нээнэ үү.');
+      const { intentId } = await callStorePayments<{ intentId: string }>({ action: 'prepare', platform: Platform.OS, productId, jobId,
+        ...(offer?.offerId ? { offerId: offer.offerId } : {}) });
+      const offerToken = offer?.offerToken;
       await store.requestPurchase({ type: 'in-app', request: {
         apple: { sku: productId, quantity: 1, appAccountToken: intentId, andDangerouslyFinishTransactionAutomatically: false },
         google: { skus: [productId], obfuscatedAccountId: user.id, obfuscatedProfileId: intentId, offerToken },
@@ -131,7 +147,12 @@ export function StorePurchaseProvider({ children }: { children: React.ReactNode 
       throw e;
     }
   };
-  return <Context.Provider value={{ ready, busy: busy || isRecovering, hasPendingPurchase, error, prices, completed, buy, recover }}>{children}</Context.Provider>;
+  const regularPrices: Record<string, string> = Object.fromEntries(catalog.map(product => {
+    const offers = product.platform === 'android' && product.type === 'in-app' ? product.oneTimePurchaseOfferDetailsAndroid : undefined;
+    const base = selectGooglePurchaseOffer(offers, false, product.id);
+    return [product.id, Platform.OS === 'android' ? base?.formattedPrice ?? '' : product.displayPrice];
+  }));
+  return <Context.Provider value={{ regularPrices, ready, busy: busy || isRecovering, hasPendingPurchase, error, prices, completed, buy, recover }}>{children}</Context.Provider>;
 }
 export function useStorePurchases() {
   const value = useContext(Context);

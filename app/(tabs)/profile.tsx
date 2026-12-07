@@ -39,7 +39,7 @@ import {
 import { useFocusEffect, useRootNavigationState, useRouter } from "expo-router";
 import Constants from "expo-constants";
 import { RELEASE_BUILD_DATE } from "@/constants/release";
-import { nativeApplicationVersion, nativeBuildVersion } from "expo-application";
+import { nativeApplicationVersion } from "expo-application";
 import { useJobs } from "@/contexts/JobsContext";
 import { useCallback, useMemo, useEffect, useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
@@ -86,7 +86,6 @@ export default function ProfileScreen() {
   const appVersion = Platform.OS !== "web"
     ? nativeApplicationVersion ?? Constants.expoConfig?.version ?? "1.0.0"
     : Constants.expoConfig?.version ?? "1.0.0";
-  const buildLabel = Platform.OS !== "web" && nativeBuildVersion ? ` (build ${nativeBuildVersion})` : "";
 
   const [isEditModalVisible, setIsEditModalVisible] = useState(false);
   const [contactPhoneModalVisible, setContactPhoneModalVisible] = useState(false);
@@ -453,14 +452,21 @@ export default function ProfileScreen() {
           <TouchableOpacity onPress={() => setContactPhoneModalVisible(true)} style={[styles.editButton, { backgroundColor: colors.primary }]}><Edit2 size={20} color={colors.buttonText} /></TouchableOpacity>
         </View>
 
-        <View style={{ marginHorizontal: 20, borderRadius: 16, padding: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background, flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
-          <View>
+        <View style={{ marginHorizontal: 20, borderRadius: 16, padding: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background, marginBottom: 24 }}>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+          <View style={{ flex: 1, paddingRight: 12 }}>
             <Text style={{ fontSize: 13, fontWeight: "600", color: colors.textSecondary }}>Зар оруулах боломжит эрх</Text>
             <Text style={{ fontSize: 18, fontWeight: "900", marginTop: 2, color: "#6E0AB0" }}>{user?.available_post_credits ?? 0} эрх үлдсэн</Text>
+            {user?.freePostCredits != null && user?.paidPostCredits != null && <View style={{ marginTop: 8, gap: 4 }}>
+              <Text style={{ fontSize: 13, color: colors.text }}>Энэ сарын үнэгүй: {user.freePostCredits}</Text>
+              <Text style={{ fontSize: 13, color: colors.text }}>Худалдаж авсан: {user.paidPostCredits}</Text>
+            </View>}
           </View>
           <TouchableOpacity style={{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12, backgroundColor: colors.primary }} onPress={() => router.push({ pathname: "/sponsor-payment", params: { targetType: "credit" } })} activeOpacity={0.8}>
             <Text style={{ color: creditButtonTextColor, fontWeight: "800", fontSize: 13 }}>Зарын эрх авах</Text>
           </TouchableOpacity>
+          </View>
+          <Text style={{ marginTop: 12, fontSize: 12, lineHeight: 18, color: colors.textSecondary }}>Эхлээд үнэгүй эрх, дараа нь худалдаж авсан эрх ашиглагдана.</Text>
         </View>
 
         <View style={styles.section}>
@@ -601,7 +607,7 @@ export default function ProfileScreen() {
           activeOpacity={0.7}
           onPress={() => router.push("/release-notes" as any)}
         >
-          <Text style={{ fontSize: 13, color: colors.textSecondary, fontWeight: '700' }}>Хувилбар {appVersion}{buildLabel}</Text>
+          <Text style={{ fontSize: 13, color: colors.textSecondary, fontWeight: '700' }}>Хувилбар {appVersion}</Text>
           <Text style={{ marginTop: 4, fontSize: 12, color: colors.textSecondary }}>Хувилбарын огноо: {RELEASE_BUILD_DATE}</Text>
           <Text style={{ marginTop: 3, fontSize: 12, color: colors.primary, fontWeight: '600' }}>Шинэчлэлийн мэдээлэл харах</Text>
         </TouchableOpacity>

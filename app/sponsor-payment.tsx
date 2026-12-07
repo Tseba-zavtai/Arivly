@@ -1,3 +1,4 @@
+import MembershipPrice from '@/components/MembershipPrice';
 // app/sponsor-payment.tsx
 import {
   Alert,
@@ -25,6 +26,7 @@ import AppHeader from "@/components/AppHeader"; // 🎯 НЭМСЭН: Нэгдс
 import StorePaymentScreen from '@/components/StorePaymentScreen';
 import { NATIVE_QPAY_ENABLED } from '@/constants/features';
 import type { StorePlan } from '@/lib/storeProducts';
+import { qpayMemberPrice } from '@/lib/membershipPricing';
 
 type SponsorPlan = {
   id: string;
@@ -47,11 +49,12 @@ const ALL_PLANS: SponsorPlan[] = [
 
 
 export default function SponsorPaymentScreen() {
+  const { user } = useAuth();
   const [qpayPlan, setQpayPlan] = useState<StorePlan | null>(null);
   const [lastPlan, setLastPlan] = useState<StorePlan | undefined>();
   if (Platform.OS === 'ios' || Platform.OS === 'android') {
     if (NATIVE_QPAY_ENABLED && qpayPlan) return <LegacyQPayPaymentScreen initialPlan={qpayPlan} directCheckout onBackToStore={() => setQpayPlan(null)} />;
-    return <StorePaymentScreen initialPlan={lastPlan} qpayPrices={Object.fromEntries(ALL_PLANS.map(plan => [plan.id, plan.price]))}
+    return <StorePaymentScreen initialPlan={lastPlan} qpayBasePrices={Object.fromEntries(ALL_PLANS.map(plan => [plan.id, plan.price]))} qpayPrices={Object.fromEntries(ALL_PLANS.map(plan => [plan.id, qpayMemberPrice(plan.price, Boolean(user?.danVerifiedAt), plan.id)]))}
       onChooseQPay={NATIVE_QPAY_ENABLED ? plan => { setLastPlan(plan); setQpayPlan(plan); } : undefined} />;
   }
   return <LegacyQPayPaymentScreen />;
@@ -64,6 +67,9 @@ function LegacyQPayPaymentScreen({ initialPlan, onBackToStore, directCheckout = 
   const multiplier = targetType === 'credit' ? 1 : selectedIds.length;
   const { jobs, loadJobs } = useJobs() as any;
   const { user, refetchProfile } = useAuth() as any;
+  const danVerified = Boolean(user?.danVerifiedAt);
+  const plans = useMemo(() => ALL_PLANS.map(plan => ({ ...plan, regularPrice: plan.price, price: qpayMemberPrice(plan.price, danVerified, plan.id),
+    description: plan.id.startsWith('credit') ? `${plan.credits} удаагийн зар оруулах эрх. Худалдаж авсан эрх хугацаагүй.` : plan.description })), [danVerified]);
   const { colors } = useTheme();
   const [step, setStep] = useState<"info" | "invoice" | "success">("info");
   const [selectedPlan, setSelectedPlan] = useState<string | null>(null);
@@ -134,7 +140,7 @@ function LegacyQPayPaymentScreen({ initialPlan, onBackToStore, directCheckout = 
     return () => { mounted = false; };
   }, [user?.id, pendingScope, targetType]);
 
-  const selectedPlanData = useMemo(() => ALL_PLANS.find((p) => p.id === selectedPlan) ?? null, [selectedPlan]);
+  const selectedPlanData = useMemo(() => plans.find((p) => p.id === selectedPlan) ?? null, [selectedPlan, plans]);
   const selectedJob = useMemo(() => (jobs as any[]).find((j) => String(j?.id) === String(jobId)) ?? null, [jobs, jobId]);
   const screenTitle = "Төлбөр төлөлт";
   const cancelInvoice = (target:QPayInvoice) => Alert.alert('Нэхэмжлэл цуцлах','Энэ төлбөрийг хийхээ болих уу? Төлбөр аль хэдийн орсон бол цуцлахгүй, үйлчилгээг баталгаажуулна.',[
@@ -261,7 +267,9 @@ function LegacyQPayPaymentScreen({ initialPlan, onBackToStore, directCheckout = 
 
             {(targetType === "sponsor" || targetType === "bump" || targetType === "credit") && (
               <View style={styles.plansContainer}>
-                {ALL_PLANS.filter(p => {
+                {!danVerified && targetType !== 'bump' && <Text style={{ color: colors.textSecondary, marginBottom: 12 }}>DAN-аар баталгаажуулаад 10% хөнгөлүүлээрэй.</Text>}
+                {danVerified && targetType !== 'bump' && <Text style={{ color: colors.primary, marginBottom: 12 }}>DAN баталгаажсан хэрэглэгчийн QPay үнэ — 10% хөнгөлөлттэй. Pump үйлчилгээний үнэ хэвээр.</Text>}
+                {plans.filter(p => {
                   if (targetType === "bump") return p.id === "bump";
                   if (targetType === "credit") return p.id.startsWith("credit");
                   return p.id === "daily" || p.id === "weekly" || p.id === "monthly";
@@ -288,7 +296,7 @@ function LegacyQPayPaymentScreen({ initialPlan, onBackToStore, directCheckout = 
                           <View style={[styles.radioUnchecked, { borderColor: colors.textSecondary }]} />
                         )}
                       </View>
-                      <Text style={[styles.planPrice, { color: "#6E0AB0" }]}>{(plan.price * multiplier).toLocaleString()}₮</Text>
+                      <MembershipPrice price={(plan.price * multiplier).toLocaleString() + '₮'} regularPrice={(plan.regularPrice * multiplier).toLocaleString() + '₮'} badge={danVerified && plan.id !== 'bump' ? 'DAN −10%' : undefined} />
                       <Text style={[styles.planDescription, { color: colors.textSecondary }]}>{plan.description}</Text>
                     </TouchableOpacity>
                   );
@@ -300,9 +308,7 @@ function LegacyQPayPaymentScreen({ initialPlan, onBackToStore, directCheckout = 
               <>
                 <View style={[styles.summaryCard, { backgroundColor: colors.background }]}>
                   <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>Төлбөр</Text>
-                  <Text style={[styles.summaryPrice, { color: "#6E0AB0" }]}>
-                    {(selectedPlanData.price * multiplier).toLocaleString()}₮
-                  </Text>
+                  <MembershipPrice large centered price={(selectedPlanData.price * multiplier).toLocaleString() + '₮'} regularPrice={(selectedPlanData.regularPrice * multiplier).toLocaleString() + '₮'} badge={danVerified && selectedPlanData.id !== 'bump' ? 'DAN −10%' : undefined} />
                   <Text style={[styles.summaryDesc, { color: colors.textSecondary }]}>Хугацаа: {selectedPlanData.name}</Text>
                 </View>
 
@@ -337,6 +343,7 @@ function LegacyQPayPaymentScreen({ initialPlan, onBackToStore, directCheckout = 
         {step === "invoice" && (
           <View style={[styles.invoiceCard, { backgroundColor: colors.background }]}>
             <Text style={[styles.invoiceTitle, { color: colors.text }]}>QPay нэхэмжлэл бэлэн боллоо</Text>
+            {!!invoice && <Text style={{ color: colors.primary, fontSize: 20, fontWeight: '700', marginTop: 10 }}>{invoice.amount.toLocaleString()}₮</Text>}
             <View style={styles.qrContainer}>
               {invoice?.qr_image && <Image source={{uri:`data:image/png;base64,${invoice.qr_image}`}} style={{width:220,height:220}} />}
             </View>

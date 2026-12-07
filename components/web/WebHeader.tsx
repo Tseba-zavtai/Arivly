@@ -59,7 +59,8 @@ export default function WebHeader({page}:{page:HomePageContent}) {
         <strong>Хэл</strong>
         <span className="tw-current-language">Монгол <span aria-label="Сонгосон">✓</span></span>
       </WebHeaderDisclosure>
-      <WebHeaderDisclosure label={isAuthenticated ? name : 'Профайл'} icon={isAuthenticated ? avatar : undefined}>
+      <WebHeaderDisclosure label={isAuthenticated ? name : 'Профайл'} icon={isAuthenticated ? avatar : undefined}
+        onNavigate={() => router.push(isAuthenticated ? '/profile' : '/auth')}>
         {isAuthenticated ? <>
           <Link href="/profile" className="tw-account-summary">
             {avatar}<span><strong>{name}</strong>{user?.phone && <small>{user.phone}</small>}<small>Нэвтэрсэн</small></span>

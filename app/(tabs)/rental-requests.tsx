@@ -1,8 +1,8 @@
 // app/rental-requests.tsx
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useRef, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, Image, Keyboard, KeyboardAvoidingView, Modal, Platform, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Stack, useFocusEffect, useRouter } from "expo-router";
+import { Stack, useFocusEffect, useRouter, useLocalSearchParams } from "expo-router";
 import { Check, X, ClipboardList, RefreshCw, PhoneCall, CheckSquare, Square } from "lucide-react-native";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useJobs } from "@/contexts/JobsContext";
@@ -71,6 +71,8 @@ function statusLabel(status: RentalRequest["status"]) {
 
 export default function RentalRequestsScreen() {
   const router = useRouter();
+  const { requestId } = useLocalSearchParams<{ requestId?: string }>();
+  const requestsScrollRef = useRef<ScrollView>(null);
   const { colors } = useTheme();
   const { user } = useAuth();
   const { rentalRequests, rentalRequestsError, loadRentalRequests, markRentalRequestNotificationsRead, rejectRentalRequest } = useJobs() as any;
@@ -104,9 +106,10 @@ export default function RentalRequestsScreen() {
   }, [user?.id]);
 
   const refreshRequestsAndMarkNotifications = useCallback(async () => {
+    const before = new Date().toISOString();
     const [loadedRequests] = await Promise.all([loadRentalRequests?.(), loadReviewStatuses()]);
     if (Array.isArray(loadedRequests)) {
-      await markRentalRequestNotificationsRead?.(loadedRequests);
+      await markRentalRequestNotificationsRead?.(loadedRequests, before);
     }
   }, [loadRentalRequests, loadReviewStatuses, markRentalRequestNotificationsRead]);
 
@@ -137,11 +140,7 @@ export default function RentalRequestsScreen() {
   const handleMarkAsRead = async (requestId: string) => {
     if (!user?.id) return;
     try {
-      await supabase
-        .from("notifications")
-        .update({ is_read: true })
-        .eq("related_id", requestId)
-        .eq("user_id", user.id);
+      await markRentalRequestNotificationsRead?.([{ id: requestId }]);
     } catch (err) {
       console.log("Notification update error:", err);
     }
@@ -395,10 +394,7 @@ export default function RentalRequestsScreen() {
             const { error } = await supabase.from("rental_requests").update({ status: "paid" }).eq("id", requestId);
             if (error) throw error;
             await loadRentalRequests?.();
-            Alert.alert("Амжилттай", "Эзэнд нь бараа буцсан тухай мэдэгдлээ. Эзнийг үнэлэх үү?", [
-              { text: "Дараа", style: "cancel" },
-              { text: "Үнэлгээ өгөх", onPress: () => openReviewForRequest(requestId, jobId, ownerId, false) },
-            ]);
+            openReviewForRequest(requestId, jobId, ownerId, false);
           } catch (e: any) {
             Alert.alert("Алдаа", e.message || "Алдаа гарлаа");
           } finally {
@@ -411,9 +407,8 @@ export default function RentalRequestsScreen() {
   const handleCompleteRental = async (requestId: string) => {
     handleMarkAsRead(requestId);
     Alert.alert("Түрээс дуусгах уу?", "Бараагаа бүрэн бүтэн хүлээж авсан бол гэрээг хааж, түрээслэгчийг үнэлнэ үү.", [
-      { text: "Болих", style: "cancel" },
       {
-        text: "Дуусгах & Үнэлэх",
+        text: "Дуусгаад үнэлгээ өгөх",
         onPress: async () => {
           try {
             setBusyId(requestId);
@@ -452,6 +447,8 @@ export default function RentalRequestsScreen() {
     item.owner_id === currentUserId && item.insurance_status === "payment_pending_requester"
   ));
 
+  const orderedList = requestId ? [...list].sort((a, b) => Number(b.id === requestId) - Number(a.id === requestId)) : list;
+  useEffect(() => { if (requestId && !loading) requestsScrollRef.current?.scrollTo({ y: 0, animated: false }); }, [requestId, loading]);
   const agreementRequest = agreementRequestId
     ? allRequests.find((item) => item.id === agreementRequestId) ?? null
     : null;
@@ -466,7 +463,7 @@ export default function RentalRequestsScreen() {
         {/* 🎯 ЗАССАН: Хуучин гараар зурсан толгойг устгаад, нэгдсэн AppHeader-ийг дуудав */}
         <AppHeader title="Мэдэгдэл" />
 
-        <ScrollView style={styles.content} contentContainerStyle={styles.contentContainer} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
+        <ScrollView ref={requestsScrollRef} style={styles.content} contentContainerStyle={styles.contentContainer} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
             <Text style={[styles.sectionTitle, { color: colors.text, marginBottom: 0 }]}>Таны хүсэлтүүд</Text>
             <TouchableOpacity onPress={onRefresh} style={{ padding: 4 }}><RefreshCw size={18} color={colors.primary} /></TouchableOpacity>
@@ -496,7 +493,7 @@ export default function RentalRequestsScreen() {
               <Text style={[styles.emptyTitle, { color: colors.text }]}>Хүсэлт алга байна</Text>
             </View>
           ) : (
-            list.map((item) => {
+            orderedList.map((item) => {
               const job = item.jobs ?? {};
               const imageUrls = Array.isArray(job.image_urls) ? job.image_urls : [];
               const imageUrl = job.image_url ?? imageUrls[0] ?? null;
@@ -523,7 +520,7 @@ export default function RentalRequestsScreen() {
               return (
                 <TouchableOpacity 
                   key={item.id} 
-                  style={[styles.card, { backgroundColor: isUnavailable ? colors.backgroundSecondary : colors.card, borderColor: isUnavailable ? colors.border : "transparent", borderWidth: isUnavailable ? 1 : 0, opacity: isUnavailable ? 0.72 : 1 }]}
+                  style={[styles.card, { backgroundColor: isUnavailable ? colors.backgroundSecondary : colors.card, borderColor: item.id === requestId ? colors.primary : isUnavailable ? colors.border : "transparent", borderWidth: item.id === requestId ? 2 : isUnavailable ? 1 : 0, opacity: isUnavailable ? 0.72 : 1 }]}
                   activeOpacity={0.9}
                   onPress={() => handleMarkAsRead(item.id)}
                 >

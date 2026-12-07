@@ -1,6 +1,6 @@
 // app/_layout.tsx
-import React, { useEffect } from "react";
-import { router, Stack, usePathname } from "expo-router";
+import React, { useEffect, useRef } from "react";
+import { router, Stack, usePathname, useRootNavigationState } from "expo-router";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -19,6 +19,7 @@ import * as SystemUI from "expo-system-ui";
 import AndroidLaunchBrand from "@/components/AndroidLaunchBrand";
 import { StorePurchaseProvider } from "@/contexts/StorePurchaseContext";
 import StoreUpdatePrompt from "@/components/StoreUpdatePrompt";
+import { createNotificationTapQueue } from '@/lib/rentalNotifications';
 import { savePushDevice } from '@/lib/pushDevice';
 
 const queryClient = new QueryClient();
@@ -29,7 +30,7 @@ if (Platform.OS !== 'web') Notifications.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowAlert: true,
     shouldPlaySound: true,
-    shouldSetBadge: false,
+    shouldSetBadge: true,
     shouldShowBanner: true, 
     shouldShowList: true,   
   }),
@@ -41,6 +42,7 @@ async function registerForPushNotificationsAsync() {
   if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync('default', {
       name: 'default',
+      showBadge: true,
       importance: Notifications.AndroidImportance.MAX,
       vibrationPattern: [0, 250, 250, 250],
       lightColor: '#FF231F71',
@@ -51,7 +53,7 @@ async function registerForPushNotificationsAsync() {
     const { status: existingStatus } = await Notifications.getPermissionsAsync();
     let finalStatus = existingStatus;
     if (existingStatus !== 'granted') {
-      const { status } = await Notifications.requestPermissionsAsync();
+      const { status } = await Notifications.requestPermissionsAsync({ ios: { allowAlert: true, allowSound: true, allowBadge: true } });
       finalStatus = status;
     }
     if (finalStatus !== 'granted') {
@@ -77,33 +79,36 @@ async function registerForPushNotificationsAsync() {
   return token;
 }
 
-function useNotificationObserver() {
+function useNotificationObserver(ready: boolean, userId?: string) {
+  const current = useRef({ ready, userId });
+  current.current = { ready, userId };
+  const queue = useRef(createNotificationTapQueue(target => router.push(target as any)));
   useEffect(() => {
     if (Platform.OS === 'web') return;
-    const openNotificationTarget = (notification: Notifications.Notification) => {
-      const url = notification.request.content.data?.url;
-      if (typeof url === "string" && url.startsWith("/")) {
-        if (url.startsWith('/rental-requests') || url.startsWith('/notifications')) router.push(url as any);
-      }
+    let stopped = false;
+    const consume = (response: Notifications.NotificationResponse | null) => {
+      if (stopped || !response?.notification) return;
+      queue.current.receive(response.notification.request.identifier, response.notification.request.content.data);
+      if (queue.current.flush(current.current.ready, current.current.userId)) void Notifications.clearLastNotificationResponseAsync().catch(() => {});
     };
-
-    const lastResponse = Notifications.getLastNotificationResponse();
-    if (lastResponse?.notification) {
-      openNotificationTarget(lastResponse.notification);
-    }
-
-    const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
-      openNotificationTarget(response.notification);
-    });
-
-    return () => subscription.remove();
+    const subscription = Notifications.addNotificationResponseReceivedListener(consume);
+    void Notifications.getLastNotificationResponseAsync().then(consume).catch(() => {});
+    return () => { stopped = true; subscription.remove(); };
   }, []);
+  useEffect(() => {
+    if (!ready || Platform.OS === 'web') return;
+    const timer = setTimeout(() => {
+      if (queue.current.flush(current.current.ready, current.current.userId)) void Notifications.clearLastNotificationResponseAsync().catch(() => {});
+    }, 100);
+    return () => clearTimeout(timer);
+  }, [ready, userId]);
 }
 function RootLayoutNav() {
   const pathname = usePathname();
   const { isAuthenticated, isLoading, user, refetchProfile } = useAuth();
   const { colors, currentTheme } = useTheme();
-  useNotificationObserver();
+  const navigation = useRootNavigationState();
+  useNotificationObserver(!!navigation?.key && !isLoading && isAuthenticated && !(user?.danVerifiedAt && !user.danOnboardingCompletedAt), user?.id);
 
   useEffect(() => {
     if (!isLoading && user?.danVerifiedAt && !user.danOnboardingCompletedAt && pathname !== "/dan-onboarding") {
@@ -127,19 +132,27 @@ function RootLayoutNav() {
     if (Platform.OS === 'web' || isLoading || !isAuthenticated || !user?.id) return;
     const userId = user.id;
     let stopped = false, busy = false;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
     async function setupNotifications() {
       if (stopped || busy || AppState.currentState !== 'active') return;
       busy = true;
       try {
         const token = await registerForPushNotificationsAsync();
         if (token && !stopped) await savePushDevice(token, userId);
-      } catch { console.warn('Push registration deferred; retrying on next foreground.'); }
+        else if (!token && !stopped) {
+          const permission = await Notifications.getPermissionsAsync();
+          if (permission.status === 'granted') throw new Error('Push token unavailable');
+        }
+      } catch {
+        console.warn('Push registration deferred; retrying shortly or on next foreground.');
+        if (!stopped) { clearTimeout(retryTimer); retryTimer = setTimeout(() => void setupNotifications(), 30000); }
+      }
       finally { busy = false; }
     }
     void setupNotifications();
     const resume = AppState.addEventListener('change', state => { if (state === 'active') void setupNotifications(); });
     const rotated = Notifications.addPushTokenListener(() => { void setupNotifications(); });
-    return () => { stopped = true; resume.remove(); rotated.remove(); };
+    return () => { stopped = true; clearTimeout(retryTimer); resume.remove(); rotated.remove(); };
   }, [isAuthenticated, isLoading, user?.id]);
 
   return (

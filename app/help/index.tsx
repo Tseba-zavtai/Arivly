@@ -54,6 +54,7 @@ export default function HelpScreen() {
   }, [fetchFaqs]);
 
   const items: HelpItem[] = [
+    { title: "Видео заавар", description: "Суулгах болон ашиглах зааврууд", icon: <HelpCircle size={20} color="#111" />, onPress: () => router.push("/help/videos" as Href) },
     {
       title: "Бидэнтэй холбогдох",
       description: "Facebook хуудсаар холбогдох",

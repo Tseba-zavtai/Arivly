@@ -10,7 +10,7 @@ function load(){
  return {api:context.exports,calls};
 }
 test('announcement views use announcement RPC',async()=>{const f=load();assert.equal(await f.api.recordPromotionMetric('announcement','a','impression'),true);assert.equal(f.calls[0].name,'record_announcement_view');assert.equal(f.calls[0].args.p_target_id,'a');});
-test('announcement close is not a click',async()=>{const f=load();assert.equal(await f.api.recordPromotionMetric('announcement','a','click'),false);assert.equal(f.calls.length,0);});
+test('announcement link clicks use click RPC independently from impressions',async()=>{const f=load();assert.equal(await f.api.recordPromotionMetric('announcement','a','click'),true);assert.equal(f.calls[0].name,'record_announcement_click');});
 test('banner views and clicks retain existing RPC',async()=>{const f=load();await f.api.recordPromotionMetric('banner','b','impression');await f.api.recordPromotionMetric('banner','b','click');assert.equal(f.calls.length,2);assert.equal(f.calls[1].args.p_event_type,'click');assert.equal(f.calls[0].name,'record_promotion_metric');});
 test('empty target is ignored',async()=>{const f=load();assert.equal(await f.api.recordPromotionMetric('announcement','','impression'),false);assert.equal(f.calls.length,0);});
 test('announcement onShow counts once for the same mounted screen',()=>{

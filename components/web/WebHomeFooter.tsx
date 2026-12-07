@@ -91,6 +91,8 @@ export default function WebHomeFooter({ page, onBrowse }: { page: HomePageConten
       </div>
       <nav className="tw-footer-support" aria-label="Тусламж, санал хүсэлт">
         <Link href="/help">Тусламж</Link>
+        <Link href="/help/videos">Видео заавар</Link>
+        <Link href="/help/videos?category=pwa">Суулгах заавар</Link>
         <Link href="/feedback">Санал хүсэлт</Link>
       </nav>
       {shareStatus && <span role="status">{shareStatus}</span>}

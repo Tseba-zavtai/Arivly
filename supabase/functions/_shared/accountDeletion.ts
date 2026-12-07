@@ -2,6 +2,12 @@ export async function cleanDeletedAccountFiles(admin: any) {
   const { data, error } = await admin.rpc('claim_account_deletion_files');
   if (error) throw new Error('cleanup_claim_failed');
   for (const file of data ?? []) {
+    if (!['post-images', 'UserProfile', 'avatars'].includes(file.bucket_id)) {
+      // Defense in depth for old queue rows: never delete site-wide media.
+      const { error: ackError } = await admin.from('account_deletion_files').delete().eq('id', file.id);
+      if (ackError) throw new Error('cleanup_shared_ack_failed');
+      continue;
+    }
     const { error: removeError } = await admin.storage.from(file.bucket_id).remove([file.object_name]);
     if (!removeError) {
       const { error: ackError } = await admin.from('account_deletion_files').delete().eq('id', file.id);

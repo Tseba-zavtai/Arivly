@@ -19,8 +19,7 @@ export async function recordPromotionMetric(
   if (!id) return false;
 
   try {
-    if(targetType==='announcement' && eventType!=='impression') return false;
-    const { data, error } = targetType==='announcement' ? await supabase.rpc('record_announcement_view',{p_target_id:id}) : await supabase.rpc("record_promotion_metric", {
+    const { data, error } = targetType==='announcement' ? await supabase.rpc(eventType === 'click' ? 'record_announcement_click' : 'record_announcement_view',{p_target_id:id}) : await supabase.rpc("record_promotion_metric", {
       p_target_type: targetType,
       p_target_id: id,
       p_event_type: eventType,

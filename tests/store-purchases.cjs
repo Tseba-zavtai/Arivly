@@ -45,7 +45,7 @@ test('Apple test-only verification does not depend on production API access', ()
   const handler = fs.readFileSync('supabase/functions/store-purchases/index.ts', 'utf8');
   assert.match(handler, /verifyApple\(body\.transactionId, testOnly\)/);
 });
-test('client and server use exactly the same seven product IDs', () => {
+test('client and server agree on regular and DAN product IDs', () => {
   const exports = {};
   vm.runInNewContext(ts.transpileModule(fs.readFileSync('lib/storeProducts.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, { exports });
   assert.deepEqual(Array.from(exports.STORE_PRODUCT_IDS).sort(), Object.keys(verification().PRODUCT_PLANS).sort());
@@ -57,6 +57,13 @@ test('client and server use exactly the same seven product IDs', () => {
   assert.equal(exports.STORE_PRODUCTS.monthly.days, 30);
   assert.equal(exports.storeProductId('bump', 'ios'), 'mn.tureestei.app.Pump');
   assert.equal(exports.storeProductId('bump', 'android'), 'mn.tureestei.app.bump');
+  assert.equal(exports.storeProductId('credit', 'ios', true), 'mn.tureestei.app.credit1.dan');
+  assert.equal(exports.storeProductId('credit', 'android', true), 'mn.tureestei.app.credit1');
+  assert.equal(exports.storeProductId('bump', 'ios', true), 'mn.tureestei.app.Pump');
+  assert.equal(exports.storePlanForProduct('mn.tureestei.app.sponsor3.dan', 'ios'), 'monthly');
+  assert.equal(exports.storePlanForProduct('mn.tureestei.app.sponsor3.dan', 'android'), undefined);
+  assert.equal(verification().isStoreProduct('mn.tureestei.app.credit1.dan', 'android'), false);
+  assert.equal(verification().validateApple(apple({productId:'mn.tureestei.app.credit1.dan'}),'123','Production').productId,'mn.tureestei.app.credit1.dan');
   assert.equal(exports.storePlanForProduct('mn.tureestei.app.bump', 'android'), 'bump');
   assert.equal(exports.storePlanForProduct('mn.tureestei.app.Pump', 'android'), undefined);
   for (const oldId of ['bump', 'sponsor7', 'sponsor30']) {

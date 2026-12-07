@@ -40,9 +40,11 @@ Deno.serve(async req => {
         ? ['APPLE_IAP_PRIVATE_KEY','APPLE_IAP_KEY_ID','APPLE_IAP_ISSUER_ID','APPLE_IAP_ROOT_CERTS_BASE64','APPLE_IAP_APP_ID']
         : ['GOOGLE_PLAY_SERVICE_ACCOUNT_JSON']) required(name);
       if (typeof body.productId !== 'string' || !isStoreProduct(body.productId, body.platform)) return reply({ error: 'INVALID_PRODUCT' }, 400);
+      if (body.offerId != null && (body.platform !== 'android' || body.offerId !== 'dan-verified')) return reply({ error: 'INVALID_SELECTION' }, 400);
       if (body.jobId != null && (typeof body.jobId !== 'string' || !uuid.test(body.jobId))) return reply({ error: 'INVALID_JOB' }, 400);
-      const { data, error } = await db.rpc('prepare_store_purchase', {
+      const { data, error } = await db.rpc(body.offerId ? 'prepare_store_purchase_offer' : 'prepare_store_purchase', {
         p_user_id: user.id, p_platform: body.platform, p_product_id: body.productId, p_job_id: body.jobId ?? null,
+        ...(body.offerId ? { p_offer_id: body.offerId } : {}),
       });
       if (error) throw new Error(error.message);
       return reply({ intentId: data });
@@ -58,6 +60,10 @@ Deno.serve(async req => {
       verified = await verifyGoogle(body.purchaseToken, body.productId, user.id);
     }
     if (verified.productId !== body.productId || !uuid.test(verified.intentId)) return reply({ error: 'INVALID_PURCHASE' }, 400);
+    if (body.platform === 'android') {
+      const checked = await db.rpc('validate_store_purchase_offer', { p_user_id: user.id, p_intent_id: verified.intentId, p_offer_id: verified.offerId ?? null });
+      if (checked.error) throw new Error(checked.error.message);
+    }
     if (testOnly && verified.environment !== 'Sandbox') return reply({ error: 'REAL_PURCHASES_DISABLED' }, 403);
     // Identity, target listing and SKU come from an intent bound into the store receipt.
     // Neither the client nor a replay can redirect a paid transaction to a different listing.
@@ -73,7 +79,7 @@ Deno.serve(async req => {
     const message = error instanceof Error ? error.message : '';
     const known = ['STORE_NOT_CONFIGURED', 'STORE_VERIFICATION_FAILED', 'INVALID_PURCHASE', 'TEST_PURCHASE_NOT_ALLOWED',
       'NOT_YOUR_JOB', 'LISTING_EXPIRED', 'LISTING_INACTIVE', 'NO_AVAILABLE_QUANTITY', 'ALREADY_SPONSORED',
-      'RATE_LIMITED', 'PURCHASE_MISMATCH', 'PURCHASE_ALREADY_USED', 'PURCHASE_REFUNDED', 'INVALID_SELECTION'];
+      'RATE_LIMITED', 'DAN_VERIFICATION_REQUIRED', 'PURCHASE_MISMATCH', 'PURCHASE_ALREADY_USED', 'PURCHASE_REFUNDED', 'INVALID_SELECTION'];
     const code = known.find(code => message.includes(code)) ?? 'PAYMENT_VERIFICATION_FAILED';
     if (diagnosticUser) {
       try {

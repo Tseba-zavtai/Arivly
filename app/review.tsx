@@ -19,6 +19,13 @@ export default function ReviewScreen() {
   const isOwnerView = params.isOwnerView;
   const isOwner = isOwnerView === "true";
 
+  const [submitted, setSubmitted] = useState(false);
+  useEffect(() => {
+    if (!submitted) return;
+    const timer = setTimeout(() => router.replace("/(tabs)"), 1200);
+    return () => clearTimeout(timer);
+  }, [submitted, router]);
+
   const [rating, setRating] = useState(1);
   const [comment, setComment] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -59,6 +66,7 @@ export default function ReviewScreen() {
   }, [rentalRequestId]);
 
   const handleSubmitReview = async () => {
+    if (submitting || submitted) return;
     try {
       if (alreadyReviewed) throw new Error("Та энэ түрээсийн хүсэлтэд үнэлгээ өгсөн байна.");
       if (!targetUserId) throw new Error("Үнэлэгдэх хэрэглэгчийн мэдээлэл олдсонгүй.");
@@ -98,15 +106,18 @@ export default function ReviewScreen() {
       if (error) throw error;
 
       setAlreadyReviewed(true);
-      Alert.alert("Баярлалаа", "Үнэлгээг амжилттай хүлээн авлаа.", [
-        { text: "Буцах", onPress: () => router.back() }
-      ]);
+      setSubmitted(true);
     } catch (e: any) {
       Alert.alert("Алдаа", e.message || "Үнэлгээ хадгалахад алдаа гарлаа.");
     } finally {
       setSubmitting(false);
     }
   };
+
+  if (submitted) return <SafeAreaView style={[styles.container, { backgroundColor: colors.background, justifyContent: "center", alignItems: "center", padding: 24 }]}>
+    <Text accessibilityRole="header" style={[styles.title, { color: colors.primary }]}>Баярлалаа!</Text>
+    <Text style={[styles.subtitle, { color: colors.textSecondary }]}>Үнэлгээг амжилттай хүлээн авлаа.</Text>
+  </SafeAreaView>;
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={["bottom"]}>

@@ -1,3 +1,4 @@
+import { Link } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 
 type InstallPrompt = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
@@ -22,6 +23,7 @@ export default function InstallWebApp() {
       if (prompt) { await prompt.prompt(); await prompt.userChoice; setPrompt(null); }
       else setInstructions(value => !value);
     }}>Нүүр дэлгэцэд нэмэх ＋</button>
+    <Link href="/help/videos?category=pwa">Суулгах видео заавар</Link>
     {instructions && <p role="status">Safari-ийн хуваалцах (Share) цэсийг нээгээд “Add to Home Screen” → “Add” сонгоорой.</p>}
   </aside>;
 }

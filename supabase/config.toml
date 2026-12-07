@@ -412,6 +412,10 @@ verify_jwt = false
 [functions.dan-auth-start]
 verify_jwt = false
 
+[functions.phone-otp]
+# Public signup/recovery; OTP, expiry, attempts and rate limits are checked server-side.
+verify_jwt = false
+
 [functions.dan-oauth-callback]
 verify_jwt = false
 

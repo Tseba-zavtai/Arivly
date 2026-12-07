@@ -8,14 +8,19 @@ export const PRODUCT_PLANS: Record<string, string> = {
   'mn.tureestei.app.credit3': 'credit3', 'mn.tureestei.app.Pump': 'bump',
   'mn.tureestei.app.sponsor1': 'daily', 'mn.tureestei.app.sponsor2': 'weekly',
   'mn.tureestei.app.sponsor3': 'monthly',
+  'mn.tureestei.app.credit1.dan': 'credit', 'mn.tureestei.app.credit2.dan': 'credit2',
+  'mn.tureestei.app.credit3.dan': 'credit3', 'mn.tureestei.app.sponsor1.dan': 'daily',
+  'mn.tureestei.app.sponsor2.dan': 'weekly', 'mn.tureestei.app.sponsor3.dan': 'monthly',
 };
 export function isStoreProduct(productId: string, platform: string): boolean {
+  if (platform === 'android' && productId.endsWith('.dan')) return false;
   if (platform === 'android' && productId === 'mn.tureestei.app.bump') return true;
   return Object.hasOwn(PRODUCT_PLANS, productId) && !(platform === 'android' && productId === 'mn.tureestei.app.Pump');
 }
 export type VerifiedPurchase = {
   intentId: string; productId: string; transactionId: string;
   environment: 'Production' | 'Sandbox'; purchasedAt: string;
+  offerId?: string | null;
 };
 export function required(name: string): string {
   const value = Deno.env.get(name);
@@ -59,6 +64,22 @@ export function validateGoogle(data: Record<string, any>, productId: string, use
   if (environment === 'Sandbox' && !allowTest()) throw new Error('TEST_PURCHASE_NOT_ALLOWED');
   return { intentId: data.obfuscatedExternalProfileId, productId, transactionId: data.orderId,
     environment, purchasedAt: new Date(Number(data.purchaseTimeMillis)).toISOString() };
+}
+
+export function validateGoogleV2(data: Record<string, any>, productId: string, userId: string): VerifiedPurchase {
+  const items = data.productLineItem;
+  const item = Array.isArray(items) && items.length === 1 ? items[0] : null;
+  const details = item?.productOfferDetails;
+  const completed = Date.parse(data.purchaseCompletionTime);
+  if (!isStoreProduct(productId, 'android') || data.purchaseStateContext?.purchaseState !== 'PURCHASED'
+    || item?.productId !== productId || details?.quantity !== 1 || details?.rentOfferDetails || details?.preorderOfferDetails
+    || data.obfuscatedExternalAccountId !== userId || typeof data.obfuscatedExternalProfileId !== 'string'
+    || !data.orderId || !Number.isFinite(completed)
+    || (details.offerId != null && details.offerId !== 'dan-verified')) throw new Error('INVALID_PURCHASE');
+  const environment = data.testPurchaseContext ? 'Sandbox' : 'Production';
+  if (environment === 'Sandbox' && (!allowTest() || data.testPurchaseContext.fopType !== 'TEST')) throw new Error('TEST_PURCHASE_NOT_ALLOWED');
+  return { intentId: data.obfuscatedExternalProfileId, productId, transactionId: data.orderId, environment,
+    purchasedAt: new Date(completed).toISOString(), offerId: details.offerId ?? null };
 }
 
 export async function verifyApple(transactionId: string, sandboxOnly = false): Promise<VerifiedPurchase> {
@@ -170,9 +191,9 @@ export async function checkStoreCredentials(): Promise<Record<string, boolean | 
 
 export async function verifyGoogle(token: string, productId: string, userId: string): Promise<VerifiedPurchase> {
   const access_token = await googleAccessToken();
-  const response = await fetch(`https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${BUNDLE_ID}/purchases/products/${encodeURIComponent(productId)}/tokens/${encodeURIComponent(token)}`, {
+  const response = await fetch(`https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${BUNDLE_ID}/purchases/productsv2/tokens/${encodeURIComponent(token)}`, {
     headers: { Authorization: `Bearer ${access_token}` }, signal: AbortSignal.timeout(15000),
   });
   if (!response.ok) throw new Error('STORE_VERIFICATION_FAILED');
-  return validateGoogle(await response.json(), productId, userId);
+  return validateGoogleV2(await response.json(), productId, userId);
 }

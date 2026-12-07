@@ -6,9 +6,12 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { announcementLink } from '@/lib/announcementLink';
 import { getLogoSource } from "@/constants/logo";
 import {
   Modal,
+  Linking,
+  Alert,
   AppState,
   ScrollView,
   StyleSheet,
@@ -23,7 +26,6 @@ import {
   useWindowDimensions,
   RefreshControl,
   ActivityIndicator,
-  Linking,
 } from "react-native";
 import Image from "@/components/ListingImage";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -75,7 +77,6 @@ import {
   type HomeFeedKind,
 } from "@/lib/homeFeed";
 
-const CURRENT_VERSION = "1.0.0";
 const BRAND_PURPLE = "#6E0AB0";
 
 type FilterType = "all" | "rent" | "need";
@@ -111,19 +112,6 @@ function toSafeDate(value: any): Date {
 }
 
 function normalizeText(s: string) { return (s ?? "").toLowerCase().trim(); }
-function isVersionGreater(candidate: string, current: string) {
-  const candidateParts = candidate.split(".").map((part) => Number(part) || 0);
-  const currentParts = current.split(".").map((part) => Number(part) || 0);
-  const length = Math.max(candidateParts.length, currentParts.length);
-
-  for (let index = 0; index < length; index += 1) {
-    const difference = (candidateParts[index] ?? 0) - (currentParts[index] ?? 0);
-    if (difference !== 0) return difference > 0;
-  }
-
-  return false;
-}
-
 function normalizeImageUrls(raw: any): string[] {
   const source = raw?.image_urls ?? raw?.imageUrls ?? null;
   if (Array.isArray(source)) return source.filter((x) => typeof x === "string" && x.trim().length > 0);
@@ -524,8 +512,7 @@ export default function HomeScreen() {
 
   const [safeIsLoading, setSafeIsLoading] = useState(true);
 
-  const [showUpdateModal, setShowUpdateModal] = useState(false);
-  const [announcement, setAnnouncement] = useState<{ id: string; title: string; message: string; image_url?: string | null; start_at?: string | null; end_at?: string | null } | null>(null);
+  const [announcement, setAnnouncement] = useState<{ id: string; title: string; message: string; image_url?: string | null; link_url?: string | null; link_label?: string | null; start_at?: string | null; end_at?: string | null } | null>(null);
   const [showAnnouncementModal, setShowAnnouncementModal] = useState(false);
   const viewedAnnouncements = useRef(new Set<string>());
   const onAnnouncementShown = () => {
@@ -535,6 +522,8 @@ export default function HomeScreen() {
   };
   const [dontShowAnnouncementAgain, setDontShowAnnouncementAgain] = useState(false);
   const [savingAnnouncementDismissal, setSavingAnnouncementDismissal] = useState(false);
+  const [openingAnnouncement, setOpeningAnnouncement] = useState(false);
+  const openingAnnouncementRef = useRef(false);
   const [announcementSaveError, setAnnouncementSaveError] = useState(false);
   const closeAnnouncement = async () => {
     if (savingAnnouncementDismissal) return;
@@ -549,11 +538,26 @@ export default function HomeScreen() {
         setSavingAnnouncementDismissal(false);
       }
     }
+    if (announcement?.id) viewedAnnouncements.current.delete(announcement.id);
     setShowAnnouncementModal(false);
     setDontShowAnnouncementAgain(false);
     setAnnouncementSaveError(false);
   };
   
+  const openAnnouncementLink = async () => {
+    const target = announcementLink(announcement?.link_url);
+    if (!target || !announcement?.id || openingAnnouncementRef.current) return;
+    openingAnnouncementRef.current = true;
+    setOpeningAnnouncement(true);
+    try {
+      if (target.startsWith('/')) router.push(target as any);
+      else await Linking.openURL(target);
+      void recordPromotionMetric('announcement', announcement.id, 'click');
+      await closeAnnouncement();
+    } catch { Alert.alert('Холбоос нээгдсэнгүй', 'Түр хүлээгээд дахин оролдоно уу.'); }
+    finally { openingAnnouncementRef.current = false; setOpeningAnnouncement(false); }
+  };
+
   useEffect(() => { setSafeIsLoading(isLoading); if (isLoading) { const fallbackTimer = setTimeout(() => { setSafeIsLoading(false); }, 5000); return () => clearTimeout(fallbackTimer); } }, [isLoading]);
   
   const searchJobsRef = useRef(searchJobs);
@@ -576,18 +580,6 @@ export default function HomeScreen() {
   // 🎯 ЗАССАН: Баазаас хувилбар болон постер уншихдаа "Хугацаа" шалгадаг болгов
   const checkVersionAndAnnouncements = useCallback(async () => {
     try {
-      const { data: configData, error: configErr } = await supabase
-        .from('app_config')
-        .select('key, value');
-        
-      if (!configErr && configData) {
-        const minVersionConfig = configData.find(c => c.key === 'min_version');
-        if (minVersionConfig && isVersionGreater(String(minVersionConfig.value), CURRENT_VERSION)) {
-          setShowUpdateModal(true);
-          return;
-        }
-      }
-
       // Идэвхтэй бүх заруудыг унших
       const { data: annData, error: annErr } = await supabase
         .from('system_announcements')
@@ -978,7 +970,7 @@ export default function HomeScreen() {
                 {row.jobs.length === 1 ? <View style={styles.gridSpacer} /> : null}
               </View>
               {row.shouldShowBanner && homeBanners.length > 0 ? (
-                <View style={styles.homeBannerWrap}><BannerCarousel banners={homeBanners} enabled={!showAnnouncementModal && !showUpdateModal} /></View>
+                <View style={styles.homeBannerWrap}><BannerCarousel banners={homeBanners} enabled={!showAnnouncementModal} /></View>
               ) : null}
             </React.Fragment>
           ))
@@ -987,7 +979,7 @@ export default function HomeScreen() {
           <>
             <HomeHintsCarousel />
             {homeBanners.length > 0 ? (
-              <View style={styles.homeBannerWrap}><BannerCarousel banners={homeBanners} enabled={!showAnnouncementModal && !showUpdateModal} /></View>
+              <View style={styles.homeBannerWrap}><BannerCarousel banners={homeBanners} enabled={!showAnnouncementModal} /></View>
             ) : null}
             <HomeReviews refreshing={refreshing} />
           </>
@@ -995,25 +987,6 @@ export default function HomeScreen() {
         <View style={styles.bottomPadding} />
       </ScrollView>
 
-
-      {/* МОДАЛ 1: Хүчээр Шинэчлэлт хийлгэх (Force Update) */}
-      <Modal visible={showUpdateModal} animationType="fade" transparent={true}>
-        <View style={styles.versionOverlay}>
-          <View style={[styles.versionContent, { backgroundColor: colors.card }]}>
-            <Sparkles size={48} color={colors.primary} style={{ marginBottom: 16 }} />
-            <Text style={[styles.versionTitle, { color: colors.text }]}>Шинэчлэлт олдлоо! 🚀</Text>
-            <Text style={[styles.versionDesc, { color: colors.textSecondary }]}>
-              Arivly аппликейшнийг хэвийн ашиглахын тулд та заавал шинэ хувилбарыг татах шаардлагатай байна.
-            </Text>
-            <TouchableOpacity 
-              style={[styles.versionBtn, { backgroundColor: colors.primary }]} 
-              onPress={() => Linking.openURL("https://arivly.mn")}
-            >
-              <Text style={{ color: colors.buttonText, fontWeight: "700", fontSize: 16 }}>Шинэчлэх</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
 
       {/* МОДАЛ 2: Баярын постер / Чухал мэдэгдэл */}
       <Modal visible={showAnnouncementModal} animationType="slide" transparent={true} onShow={onAnnouncementShown} onRequestClose={closeAnnouncement}>
@@ -1030,12 +1003,14 @@ export default function HomeScreen() {
             {/* 🎯 ЗАССАН: Хатуу maxHeight-ийг устгаж, доторх бүх зүйлийг ScrollView-д уян хатан гүйдэг болгов */}
             <ScrollView style={{ flexGrow: 0 }} showsVerticalScrollIndicator={false}>
               {announcement?.image_url && (
+                <TouchableOpacity accessibilityRole={announcementLink(announcement.link_url) ? 'link' : undefined} accessibilityLabel={announcement.link_label || 'Дэлгэрэнгүй'} disabled={!announcementLink(announcement.link_url) || openingAnnouncement} onPress={openAnnouncementLink} activeOpacity={0.9}>
                 <Image 
                   source={{ uri: announcement.image_url }} 
                   style={styles.annImage} 
                   contentFit="cover" 
                   transition={300}
                 />
+                </TouchableOpacity>
               )}
               {/* Текст зургийнхаа доор үргэлж гоё зайтай харагдаж, доошоо гүйнэ */}
               <Text style={[styles.annMessage, { color: colors.textSecondary, marginTop: announcement?.image_url ? 12 : 0, paddingBottom: 16 }]}>
@@ -1043,6 +1018,9 @@ export default function HomeScreen() {
               </Text>
             </ScrollView>
             
+            {announcementLink(announcement?.link_url) && <TouchableOpacity accessibilityRole="link" disabled={openingAnnouncement} onPress={openAnnouncementLink} style={[styles.versionBtn, { backgroundColor: colors.primary, marginBottom: 10 }]}>
+              <Text style={{ color: colors.buttonText, fontWeight: '700' }}>{openingAnnouncement ? 'Нээж байна…' : announcement?.link_label || 'Дэлгэрэнгүй'}</Text>
+            </TouchableOpacity>}
             <TouchableOpacity
               accessibilityRole="checkbox"
               accessibilityState={{ checked: dontShowAnnouncementAgain, disabled: savingAnnouncementDismissal }}

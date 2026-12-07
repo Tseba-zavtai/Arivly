@@ -259,7 +259,7 @@ export default function AdminPanel() {
   const announcementsQuery = useQuery({
     queryKey:['admin-announcement-metrics'],
     queryFn:async()=>{
-      const {data,error}=await supabase.from('system_announcements').select('id,title,is_active,view_count,start_at,end_at,created_at').order('created_at',{ascending:false});
+      const {data,error}=await supabase.from('system_announcements').select('id,title,is_active,view_count,click_count,link_url,start_at,end_at,created_at').order('created_at',{ascending:false});
       if(error) throw error;
       return data ?? [];
     },
@@ -833,13 +833,13 @@ export default function AdminPanel() {
           </View>
         ) : activeTab === 'announcements' ? (
           <View>
-            <Text style={styles.cardInfo}>Үзэлт нь цонх бодитоор нээгдсэн нийт тоо; давтагдашгүй хүний тоо биш. Тоолол шинэчлэлтээс эхэлнэ.</Text>
+            <Text style={styles.cardInfo}>Үзэлт нь цонх бодитоор нээгдсэн нийт тоо; давтагдашгүй хүний тоо биш. Даралт нь холбоос нээсэн нийт тоо.</Text>
             <TouchableOpacity style={styles.tab} onPress={()=>announcementsQuery.refetch()}><Text style={styles.tabText}>Тоог шинэчлэх</Text></TouchableOpacity>
             {announcementsQuery.isLoading ? <ActivityIndicator style={styles.loader}/> : announcementsQuery.error ? <Text style={styles.errorText}>Мэдэгдлийн тоог ачаалж чадсангүй.</Text> : <>
               {(announcementsQuery.data ?? []).map(ann=><View key={ann.id} style={styles.card}>
                 <View style={styles.cardHeader}><Text style={styles.cardTitle}>{ann.title || 'Гарчиггүй мэдэгдэл'}</Text><Text style={styles.cardInfo}>{ann.is_active?'Идэвхтэй':'Идэвхгүй'}</Text></View>
                 <Text style={[styles.cardInfo,{fontWeight:'700'}]}>Үзэлт: {Number(ann.view_count ?? 0).toLocaleString()}</Text>
-                <Text style={styles.cardInfo}>Холбоосын товчгүй тул даралт тоолохгүй.</Text>
+                <Text style={styles.cardInfo}>Даралт: {Number(ann.click_count ?? 0).toLocaleString()}</Text>
               </View>)}
               {!announcementsQuery.data?.length && <Text style={styles.emptyText}>Мэдэгдэл байхгүй байна</Text>}
             </>}

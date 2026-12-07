@@ -3,6 +3,7 @@ import { useTheme } from "@/contexts/ThemeContext";
 import AppHeader from "@/components/AppHeader";
 
 const HELP_TITLES: Record<string, string> = {
+  videos: "Видео заавар",
   index: "Тусламж ба нөхцөл",
   terms: "Үйлчилгээний нөхцөл",
   privacy: "Нууцлалын бодлого",
@@ -21,6 +22,7 @@ export default function HelpLayout() {
       })}
     >
       <Stack.Screen name="index" />
+      <Stack.Screen name="videos" />
       <Stack.Screen name="terms" />
       <Stack.Screen name="privacy" />
       <Stack.Screen name="contact" />

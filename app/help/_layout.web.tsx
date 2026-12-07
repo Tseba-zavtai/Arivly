@@ -4,6 +4,7 @@ import AppHeader from '@/components/AppHeader';
 import WebShell from '@/components/web/WebShell';
 
 const titles: Record<string, string> = {
+  videos: "Видео заавар",
   index: 'Тусламж ба нөхцөл',
   terms: 'Үйлчилгээний нөхцөл',
   privacy: 'Нууцлалын бодлого',

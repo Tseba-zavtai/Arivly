@@ -30,6 +30,7 @@ import {
   type CatalogCategory,
 } from "@/lib/categoryCatalog";
 import { supabase } from "@/lib/supabase";
+import { persistSeasonalCover, uploadSeasonalCover } from '@/lib/seasonalCoverStorage';
 import { normalizeSeasonalIconKey, SeasonalIcon, SEASONAL_ICON_OPTIONS, type SeasonalIconKey } from "@/lib/seasonalIcons";
 
 type RuleRow = {
@@ -153,14 +154,7 @@ export default function AdminSeasonalScreen() {
       const bytes = Platform.OS === "web"
         ? await (await fetch(image.uri)).arrayBuffer()
         : await new File(image.uri).arrayBuffer();
-      if (bytes.byteLength > 5 * 1024 * 1024) throw new Error("Зураг 5 MB-аас том байна. Жижиг зураг сонгоно уу.");
-      const path = `seasonal/${Date.now()}-${Math.random().toString(36).slice(2, 12)}.jpg`;
-      const { error } = await supabase.storage.from("seasonal-images").upload(path, bytes, {
-        contentType: "image/jpeg", upsert: false,
-      });
-      if (error) throw error;
-      const { data } = supabase.storage.from("seasonal-images").getPublicUrl(path);
-      setCoverImageUrl(data.publicUrl);
+      setCoverImageUrl(await uploadSeasonalCover(bytes));
     } catch (error: any) {
       Alert.alert("Зураг upload хийж чадсангүй", error?.message || "Дахин оролдоно уу.");
     } finally {
@@ -310,10 +304,12 @@ export default function AdminSeasonalScreen() {
 
     setSaving(true);
     try {
+      const storedCoverUrl = await persistSeasonalCover(coverImageUrl);
+      if (storedCoverUrl) setCoverImageUrl(storedCoverUrl);
       const payload = {
         title: normalizedTitle,
         subtitle: subtitle.trim() || null,
-        cover_image_url: coverImageUrl.trim() || null,
+        cover_image_url: storedCoverUrl,
         icon_key: iconKey,
         starts_at: startsAt.toISOString(),
         ends_at: endsAt.toISOString(),

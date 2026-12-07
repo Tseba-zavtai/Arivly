@@ -1,4 +1,7 @@
 // contexts/JobsContext.tsx
+import { AppState, Platform } from 'react-native';
+import * as Notifications from 'expo-notifications';
+import { countUnreadRentalNotifications, markRentalNotificationsRead } from '@/lib/rentalNotifications';
 import createContextHook from "@nkzw/create-context-hook";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Job } from "@/mocks/jobs";
@@ -14,7 +17,6 @@ import {
 import { searchMatch } from "@/lib/searchUtils";
 import { loadSearchDemand, recordSearchDemand } from "@/lib/searchDemand";
 import { loadDefaultContactPhone } from "@/lib/contactPhones";
-import { isRentalRequestActionable } from "@/lib/rentalRequestExpiry";
 import { manageListings } from '@/lib/listingLifecycle';
 import { useAuth } from '@/contexts/AuthContext';
 
@@ -33,18 +35,6 @@ export type RentalRequest = {
   message?: string | null; insurance_status?: string | null; insurance_payer_id?: string | null; insurance_payer_role?: "requester" | "owner" | null; insurance_premium?: number | null; insurance_rate_percent?: number | null; insurance_paid_at?: string; expires_at?: string | null; expired_at?: string | null; created_at?: string; updated_at?: string; jobs?: any;
 };
 
-function getActionableOwnerRequestIds(requests: RentalRequest[], ownerId: string): string[] {
-  return Array.from(new Set(
-    requests
-      .filter((request) => (
-        request.owner_id === ownerId
-        && isRentalRequestActionable(request)
-        && typeof request.id === "string"
-        && request.id.length > 0
-      ))
-      .map((request) => request.id),
-  ));
-}
 function asPositiveInt(value: any, fallback = 1): number {
   const n = Number(value);
   if (!Number.isFinite(n)) return fallback;
@@ -378,7 +368,7 @@ async function loadJobsFromCache(): Promise<Job[]> {
 }
 
 export const [JobsContext, useJobs] = createContextHook(() => {
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
   const rentalNotificationUserId = user?.id;
   const [jobs, setJobs] = useState<Job[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -386,6 +376,8 @@ export const [JobsContext, useJobs] = createContextHook(() => {
   const [rentalRequests, setRentalRequests] = useState<RentalRequest[]>([]);
   const [rentalRequestsError, setRentalRequestsError] = useState<string | null>(null);
   const [unreadRentalRequestNotificationCount, setUnreadRentalRequestNotificationCount] = useState(0);
+  const notificationCountSequence = useRef(0);
+  const [badgeUserId, setBadgeUserId] = useState<string | null>(null);
   
   // Хадгалсан заруудын ID-г барьж байх State
   const [savedJobIds, setSavedJobIds] = useState<string[]>([]);
@@ -567,63 +559,22 @@ export const [JobsContext, useJobs] = createContextHook(() => {
   const searchJobs = useCallback(async (text: string) => { await loadJobs(text); }, [loadJobs]);
   const clearSearch = useCallback(async () => { await loadJobs(); }, [loadJobs]);
 
-  const syncUnreadRentalRequestNotificationCount = useCallback(async (
-    requests: RentalRequest[],
-    ownerId: string,
-  ) => {
+  const syncUnreadRentalRequestNotificationCount = useCallback(async (_requests: RentalRequest[], ownerId: string) => {
+    const sequence = ++notificationCountSequence.current;
     try {
-      const requestIds = getActionableOwnerRequestIds(requests, ownerId);
-      if (!requestIds.length) {
-        if (mountedRef.current) setUnreadRentalRequestNotificationCount(0);
-        return 0;
-      }
-
-      const { count, error } = await supabase
-        .from("notifications")
-        .select("id", { count: "exact", head: true })
-        .eq("user_id", ownerId)
-        .eq("type", "rental_request")
-        .eq("is_read", false)
-        .in("related_id", requestIds);
-
-      if (error) throw error;
-      const nextCount = count ?? 0;
-      if (mountedRef.current) setUnreadRentalRequestNotificationCount(nextCount);
-      return nextCount;
-    } catch (error) {
-      console.log("LOAD UNREAD RENTAL REQUEST NOTIFICATIONS ERROR:", error);
-      return 0;
-    }
+      const count = await countUnreadRentalNotifications(ownerId);
+      const { data } = await supabase.auth.getSession();
+      if (mountedRef.current && sequence === notificationCountSequence.current && data.session?.user?.id === ownerId) { setUnreadRentalRequestNotificationCount(count); setBadgeUserId(ownerId); }
+      return count;
+    } catch (error) { console.log('LOAD UNREAD NOTIFICATIONS ERROR:', error); return 0; }
   }, []);
 
-  const markRentalRequestNotificationsRead = useCallback(async (requests: RentalRequest[]) => {
-    try {
-      const { data, error: sessionError } = await supabase.auth.getSession();
-      const ownerId = data.session?.user?.id;
-      if (sessionError || !ownerId) {
-        if (mountedRef.current) setUnreadRentalRequestNotificationCount(0);
-        return;
-      }
-
-      const requestIds = getActionableOwnerRequestIds(requests, ownerId);
-      if (!requestIds.length) {
-        if (mountedRef.current) setUnreadRentalRequestNotificationCount(0);
-        return;
-      }
-
-      const { error } = await supabase
-        .from("notifications")
-        .update({ is_read: true })
-        .eq("user_id", ownerId)
-        .eq("type", "rental_request")
-        .eq("is_read", false)
-        .in("related_id", requestIds);
-      if (error) throw error;
-
-      await syncUnreadRentalRequestNotificationCount(requests, ownerId);
-    } catch (error) {
-      console.log("MARK RENTAL REQUEST NOTIFICATIONS READ ERROR:", error);
-    }
+  const markRentalRequestNotificationsRead = useCallback(async (requests: RentalRequest[], before = new Date().toISOString()) => {
+    const { data } = await supabase.auth.getSession();
+    const uid = data.session?.user?.id;
+    if (!uid) return;
+    await markRentalNotificationsRead(uid, requests.map(request => request.id), before);
+    await syncUnreadRentalRequestNotificationCount(requests, uid);
   }, [syncUnreadRentalRequestNotificationCount]);
   const loadRentalRequests = useCallback(async () => {
     try {
@@ -919,7 +870,10 @@ export const [JobsContext, useJobs] = createContextHook(() => {
       return;
     }
 
-    const refresh = () => { void loadRentalRequests(); };
+    const refresh = () => { void syncUnreadRentalRequestNotificationCount([], rentalNotificationUserId); void loadRentalRequests(); };
+    const foreground = AppState.addEventListener('change', state => { if (state === 'active') refresh(); });
+    const received = Platform.OS === 'web' ? null : Notifications.addNotificationReceivedListener(refresh);
+    const poll = setInterval(() => { if (AppState.currentState === 'active') void syncUnreadRentalRequestNotificationCount([], rentalNotificationUserId); }, 30000);
     refresh();
     const channel = supabase
       .channel(`rental-request-notifications:${rentalNotificationUserId}`)
@@ -929,8 +883,13 @@ export const [JobsContext, useJobs] = createContextHook(() => {
         refresh,
       )
       .subscribe(status => { if (status === 'SUBSCRIBED') refresh(); });
-    return () => { void supabase.removeChannel(channel); };
+    return () => { clearInterval(poll); foreground.remove(); received?.remove(); void supabase.removeChannel(channel); };
   }, [loadRentalRequests, rentalNotificationUserId]);
+  useEffect(() => {
+    if (Platform.OS === 'web' || authLoading) return;
+    if (!rentalNotificationUserId) void Notifications.setBadgeCountAsync(0).catch(() => {});
+    else if (badgeUserId === rentalNotificationUserId) void Notifications.setBadgeCountAsync(unreadRentalRequestNotificationCount).catch(() => {});
+  }, [authLoading, rentalNotificationUserId, badgeUserId, unreadRentalRequestNotificationCount]);
   return {
     jobs, addJob, sponsorJob, updateJobCategory, deleteJob, toggleJobActive, bumpJob, submitRentalReview,
     rentalRequests, rentalRequestsError, unreadRentalRequestNotificationCount, loadRentalRequests, markRentalRequestNotificationsRead, createRentalRequest, approveRentalRequest, rejectRentalRequest,

@@ -9,13 +9,20 @@ export const STORE_PRODUCTS = {
   monthly: { id: 'mn.tureestei.app.sponsor3', name: '30 хоног онцлох', credits: 0, days: 30 },
 } as const;
 export type StorePlan = keyof typeof STORE_PRODUCTS;
-export const STORE_PRODUCT_IDS = Object.values(STORE_PRODUCTS).map(p => p.id);
-export function storeProductId(plan: StorePlan, platform: string): string {
+export const DAN_STORE_PRODUCTS: Partial<Record<StorePlan, string>> = {
+  credit: 'mn.tureestei.app.credit1.dan', credit2: 'mn.tureestei.app.credit2.dan', credit3: 'mn.tureestei.app.credit3.dan',
+  daily: 'mn.tureestei.app.sponsor1.dan', weekly: 'mn.tureestei.app.sponsor2.dan', monthly: 'mn.tureestei.app.sponsor3.dan',
+};
+export const STORE_PRODUCT_IDS = [...Object.values(STORE_PRODUCTS).map(p => p.id), ...Object.values(DAN_STORE_PRODUCTS)];
+export function storeProductId(plan: StorePlan, platform: string, danVerified = false): string {
+  if (platform === 'ios' && danVerified && DAN_STORE_PRODUCTS[plan]) return DAN_STORE_PRODUCTS[plan]!;
   return platform === 'android' && plan === 'bump' ? 'mn.tureestei.app.bump' : STORE_PRODUCTS[plan].id;
 }
 export function storeProductIds(platform: string): string[] {
-  return (Object.keys(STORE_PRODUCTS) as StorePlan[]).map(plan => storeProductId(plan, platform));
+  const regular = (Object.keys(STORE_PRODUCTS) as StorePlan[]).map(plan => storeProductId(plan, platform));
+  return platform === 'ios' ? [...regular, ...Object.values(DAN_STORE_PRODUCTS)] : regular;
 }
 export function storePlanForProduct(productId: string, platform = 'ios'): StorePlan | undefined {
-  return (Object.keys(STORE_PRODUCTS) as StorePlan[]).find(key => storeProductId(key, platform) === productId);
+  return (Object.keys(STORE_PRODUCTS) as StorePlan[]).find(key => storeProductId(key, platform) === productId
+    || (platform === 'ios' && DAN_STORE_PRODUCTS[key] === productId));
 }

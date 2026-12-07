@@ -2,6 +2,7 @@
 import { useRef, useState, useEffect, useCallback } from "react";
 import {
   Alert,
+  Image,
   KeyboardAvoidingView,
   Keyboard,
   Modal,
@@ -22,9 +23,11 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useTheme } from "@/contexts/ThemeContext";
 import { StatusBar } from "expo-status-bar";
 import { useIsFocused } from "@react-navigation/native";
-import { ArrowLeft, Eye, EyeOff, LogIn, KeyRound, ShieldCheck } from "lucide-react-native";
+import { ArrowLeft, Eye, EyeOff, KeyRound, ShieldCheck } from "lucide-react-native";
 import { supabase } from "@/lib/supabase"; // 🎯 НЭМСЭН: Supabase холболт
 
+
+import { requestPhoneOtp } from "@/lib/phoneOtp";
 
 type DanAuthResult = { needsOnboarding?: boolean };
 
@@ -48,6 +51,7 @@ export default function AuthScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [showTerms, setShowTerms] = useState(false);
+  const [termsAction, setTermsAction] = useState<'dan'|'phone'>('dan');
   const [termsScrolledToEnd, setTermsScrolledToEnd] = useState(false);
   const [termsText, setTermsText] = useState<string>("");
   const [loadingTerms, setLoadingTerms] = useState(false);
@@ -146,6 +150,20 @@ export default function AuthScreen() {
     }
   };
 
+  const startPhoneVerification = async (purpose: 'signup' | 'recovery') => {
+    const phone8 = validatePhone8(phone);
+    if (!phone8 || isLoading) return;
+    setIsLoading(true);
+    try {
+      await requestPhoneOtp(formatPhoneForAuth(phone8), purpose);
+      router.push({ pathname: '/otp', params: { phone: phone8, purpose, ...(purpose === 'signup' ? { consent: '1' } : {}) } } as any);
+    } catch (error: any) {
+      Alert.alert("Утасны дугаар баталгаажуулах", error?.message || "Код илгээж чадсангүй. Дахин оролдоно уу.");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const startDanSignUp = async () => {
     setIsLoading(true);
     try {
@@ -202,7 +220,9 @@ export default function AuthScreen() {
     }
   };
 
-  const openTerms = () => {
+  const openTerms = (method: 'dan'|'phone' = 'dan') => {
+    if (method === 'phone' && !validatePhone8(phone)) return;
+    setTermsAction(method);
     setTermsScrolledToEnd(false);
     setShowTerms(true);
     if (!termsReady) void fetchTermsFromDB();
@@ -334,23 +354,23 @@ export default function AuthScreen() {
             </TouchableOpacity>
 
             <View style={styles.header}>
-              <View style={[styles.iconContainer, { backgroundColor: colors.primary }]}>
-                {isForgotPassword ? (
+              {isForgotPassword ? (
+                <View style={[styles.iconContainer, { backgroundColor: colors.primary }]}>
                   <KeyRound size={30} color={colors.buttonText} strokeWidth={2} />
-                ) : (
-                  <LogIn size={30} color={colors.buttonText} strokeWidth={2} />
-                )}
-              </View>
+                </View>
+              ) : (
+                <Image source={require("@/assets/logos/Logo-dark.png")} style={styles.logo} resizeMode="contain" accessibilityLabel="Arivly" />
+              )}
               <Text style={[styles.title, { color: colors.text }]}>
                 {isForgotPassword ? "Нууц үг сэргээх" : "Тавтай морилно уу"}
               </Text>
-              <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
+              {isForgotPassword && <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
                 {isForgotPassword
                   ? danResetVerified
                     ? "DAN баталгаажсан. Шинэ нууц үгээ тохируулна уу."
-                    : "DAN-аар өөрийгөө баталгаажуулаад нууц үгээ шинэчилнэ үү."
-                  : "Түрээслэх, түрээслүүлэхэд тань ойр."}
-              </Text>
+                    : "SMS код эсвэл DAN-аар баталгаажуулаад нууц үгээ шинэчилнэ үү."
+                  : ""}
+              </Text>}
             </View>
 
             {!isForgotPassword && (
@@ -376,20 +396,20 @@ export default function AuthScreen() {
             <View style={styles.form}>
               {!isForgotPassword && authTab === "signup" ? (
                 <View style={styles.signupContent}>
-                  <ShieldCheck size={36} color={colors.primary} />
-                  <Text style={[styles.signupTitle, { color: colors.text }]}>Анх удаа ашиглаж байна уу?</Text>
-                  <Text style={[styles.signupDescription, { color: colors.textSecondary }]}>
-                    DAN-аар өөрийгөө баталгаажуулсны дараа нэвтрэх утас, нууц үгээ тохируулна.
-                  </Text>
+                  <View style={{ alignSelf: "center" }}><ShieldCheck size={36} color={colors.primary} /></View>
+                  {renderPhoneInput()}
                   <TouchableOpacity
                     style={[styles.button, styles.signupButton, { backgroundColor: colors.primary }, isLoading && styles.buttonDisabled]}
-                    onPress={openTerms}
+                    onPress={() => openTerms('phone')}
                     disabled={isLoading}
                     activeOpacity={0.8}
                   >
-                    {isLoading ? <ActivityIndicator color={colors.buttonText} /> : <Text style={[styles.buttonText, { color: colors.buttonText }]}>DAN-аар бүртгүүлэх</Text>}
+                    {isLoading ? <ActivityIndicator color={colors.buttonText} /> : <Text style={[styles.buttonText, { color: colors.buttonText }]}>Утасны дугаар баталгаажуулах</Text>}
                   </TouchableOpacity>
-                  <Text style={[styles.signupNote, { color: colors.textSecondary }]}>Эхлээд үйлчилгээний нөхцөлтэй танилцаж, зөвшөөрнө.</Text>
+                  <Text style={{ color: colors.textSecondary, textAlign: 'center', fontSize: 13 }}>эсвэл</Text>
+                  <TouchableOpacity style={[styles.button, styles.signupButton, { backgroundColor: colors.primary }]} disabled={isLoading} onPress={() => openTerms('dan')}>
+                    <Text style={[styles.buttonText, { color: colors.buttonText }]}>DAN баталгаажуулалт</Text>
+                  </TouchableOpacity>
                 </View>
               ) : !isForgotPassword ? (
                 <>
@@ -413,6 +433,11 @@ export default function AuthScreen() {
               ) : (
                 <>
                   {!danResetVerified ? (
+                    <>
+                    {renderPhoneInput()}
+                    <TouchableOpacity style={[styles.button, { backgroundColor: colors.primary }]} disabled={isLoading} onPress={() => void startPhoneVerification('recovery')}>
+                      <Text style={[styles.buttonText, { color: colors.buttonText }]}>SMS кодоор сэргээх</Text>
+                    </TouchableOpacity>
                     <TouchableOpacity
                       style={[styles.button, { backgroundColor: colors.primary }]}
                       onPress={() => void handleDanPasswordResetVerification()}
@@ -424,6 +449,7 @@ export default function AuthScreen() {
                         <Text style={[styles.buttonText, { color: colors.buttonText }]}>DAN-аар баталгаажуулах</Text>
                       </View>
                     </TouchableOpacity>
+                    </>
                   ) : (
                     <>
                       {renderPasswordInput()}
@@ -492,6 +518,10 @@ export default function AuthScreen() {
             onPress={() => {
               if (!termsScrolledToEnd || loadingTerms || !termsReady) return;
               setShowTerms(false);
+              if (termsAction === 'phone') {
+                void startPhoneVerification('signup');
+                return;
+              }
               if (Platform.OS === 'web') void startDanSignUp();
               else setTimeout(() => void startDanSignUp(), 0);
             }}
@@ -499,7 +529,7 @@ export default function AuthScreen() {
             activeOpacity={0.85}
           >
             <Text style={[styles.termsAcceptText, { color: colors.buttonText }]}>
-              {termsScrolledToEnd ? "Зөвшөөрөөд DAN-аар үргэлжлүүлэх" : "Доош нь гүйлгээд үргэлжлүүлнэ үү"}
+              {termsScrolledToEnd ? (termsAction === 'phone' ? 'Зөвшөөрөөд дугаараа баталгаажуулах' : 'Зөвшөөрөөд DAN-аар үргэлжлүүлэх') : "Доош нь гүйлгээд үргэлжлүүлнэ үү"}
             </Text>
           </TouchableOpacity>
         </SafeAreaView>
@@ -543,12 +573,13 @@ const styles = StyleSheet.create({
   tabBar: { flexDirection: "row", borderWidth: 1, borderRadius: 14, padding: 4, gap: 4, marginBottom: 24 },
   tab: { flex: 1, minHeight: 48, borderRadius: 10, justifyContent: "center", alignItems: "center", paddingHorizontal: 8, paddingVertical: 10 },
   tabText: { fontSize: 16, fontWeight: "700" },
-  signupContent: { alignItems: "center", gap: 18, paddingTop: 12 },
+  signupContent: { alignItems: "stretch", gap: 18, paddingTop: 12 },
+  logo: { width: 168, height: 56, marginBottom: 18 },
   signupTitle: { fontSize: 20, fontWeight: "700", textAlign: "center" },
   signupDescription: { fontSize: 16, lineHeight: 24, textAlign: "center" },
   signupButton: { alignSelf: "stretch" },
   signupNote: { fontSize: 12, lineHeight: 18, textAlign: "center" },
-  inputContainer: { gap: 8 },
+  inputContainer: { gap: 8, width: "100%" },
   label: { fontSize: 14, fontWeight: "600" },
 
   phoneInputWrapper: {
@@ -560,7 +591,7 @@ const styles = StyleSheet.create({
   },
   phonePrefix: { paddingHorizontal: 16, paddingVertical: 16, borderRightWidth: 1 },
   phonePrefixText: { fontSize: 16, fontWeight: "600" },
-  phoneInput: { flex: 1, paddingHorizontal: 16, paddingVertical: 16, fontSize: 16 },
+  phoneInput: { flex: 1, minWidth: 0, minHeight: 54, paddingHorizontal: 16, paddingVertical: 16, fontSize: 16 },
 
   input: {
     borderRadius: 12,

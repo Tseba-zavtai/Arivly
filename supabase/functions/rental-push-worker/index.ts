@@ -17,12 +17,19 @@ serve(async req => {
       };
       try {
         const receipt = job.state === 'ticket';
+        let badge = 0;
+        if (!receipt) {
+          const unread = await db.from('notifications').select('id', { count: 'exact', head: true })
+            .eq('user_id', job.user_id).in('type', ['rental_request', 'rental_status']).eq('is_read', false);
+          if (unread.error) throw unread.error;
+          badge = unread.count ?? 0;
+        }
         const response = await fetch(`https://exp.host/--/api/v2/push/${receipt ? 'getReceipts' : 'send'}`, {
           method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
           signal: AbortSignal.timeout(10000),
           body: JSON.stringify(receipt ? { ids: [job.ticket_id] } : {
             to: job.token, sound: 'default', title: job.title, body: job.body,
-            channelId: 'default', data: { url: job.url }, ttl: 86400,
+            channelId: 'default', badge, data: { url: job.url, userId: job.user_id }, ttl: 86400,
           }),
         });
         const result = await response.json();

@@ -1,6 +1,6 @@
 import React, { useId, useRef, useState, type ReactNode } from 'react';
 
-export default function WebHeaderDisclosure({ label, icon, children }: { label: string; icon?: ReactNode; children: ReactNode }) {
+export default function WebHeaderDisclosure({ label, icon, children, onNavigate }: { label: string; icon?: ReactNode; children: ReactNode; onNavigate?: () => void }) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -17,7 +17,10 @@ export default function WebHeaderDisclosure({ label, icon, children }: { label: 
     }}
   >
     <button ref={trigger} type="button" className="tw-header-pill" aria-expanded={open} aria-controls={panelId}
-      onClick={event => setOpen(value => (event.nativeEvent as PointerEvent).pointerType === 'mouse' || !value)}>
+      onClick={event => {
+        if (onNavigate) { setOpen(false); onNavigate(); return; }
+        setOpen(value => (event.nativeEvent as PointerEvent).pointerType === 'mouse' || !value);
+      }}>
       {icon}{label}<span aria-hidden="true">⌄</span>
     </button>
     <div hidden={!open} id={panelId} className="tw-header-dropdown"
